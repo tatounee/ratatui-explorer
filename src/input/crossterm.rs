@@ -25,6 +25,9 @@ impl From<&Event> for Input {
                         Input::Left
                     }
                 }
+                KeyCode::Char('p') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                    Input::ToggleShowParent
+                }
                 KeyCode::Char('l') | KeyCode::Right | KeyCode::Enter => Input::Right,
                 KeyCode::Home => Input::Home,
                 KeyCode::End => Input::End,
