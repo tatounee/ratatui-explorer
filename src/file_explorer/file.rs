@@ -22,7 +22,7 @@ pub struct File {
     ///
     /// /* user select `password.png` */
     ///
-    /// let file = file_explorer.current();
+    /// let file = file_explorer.current().unwrap();
     /// assert_eq!(file.name, "passport.png");
     /// ```
     pub name: String,
@@ -46,7 +46,7 @@ pub struct File {
     ///
     /// /* user select `password.png` */
     ///
-    /// let file = file_explorer.current();
+    /// let file = file_explorer.current().unwrap();
     /// assert_eq!(file.path.display().to_string(), "/Documents/passport.png");
     /// ```
     pub path: PathBuf,
@@ -70,12 +70,12 @@ pub struct File {
     ///
     /// /* user select `password.png` */
     ///
-    /// let file = file_explorer.current();
+    /// let file = file_explorer.current().unwrap();
     /// assert_eq!(file.is_dir, false);
     ///
     /// /* user select `Documents` */
     ///
-    /// let file = file_explorer.current();
+    /// let file = file_explorer.current().unwrap();
     /// assert_eq!(file.is_dir, true);
     /// ```
     pub is_dir: bool,
@@ -100,12 +100,12 @@ pub struct File {
     ///
     /// /* user select `password.png` */
     ///
-    /// let file = file_explorer.current();
+    /// let file = file_explorer.current().unwrap();
     /// assert_eq!(file.is_hidden, false);
     ///
     /// /* user select `.git` */
     ///
-    /// let file = file_explorer.current();
+    /// let file = file_explorer.current().unwrap();
     /// assert_eq!(file.is_hidden, true);
     /// ```
     pub is_hidden: bool,
@@ -129,12 +129,12 @@ pub struct File {
     ///
     /// /* user select `password.png` */
     ///
-    /// let file = file_explorer.current();
+    /// let file = file_explorer.current().unwrap();
     /// assert_eq!(file.file_type.unwrap().is_dir(), false);
     ///
     /// /* user select `Documents` */
     ///
-    /// let file = file_explorer.current();
+    /// let file = file_explorer.current().unwrap();
     /// assert_eq!(file.file_type.unwrap().is_dir(), true);
     /// ```
     pub file_type: Option<FileType>,
@@ -160,12 +160,12 @@ impl File {
     ///
     /// /* user select `password.png` */
     ///
-    /// let file = file_explorer.current();
+    /// let file = file_explorer.current().unwrap();
     /// assert_eq!(file.is_file(), true);
     ///
     /// /* user select `Documents` */
     ///
-    /// let file = file_explorer.current();
+    /// let file = file_explorer.current().unwrap();
     /// assert_eq!(file.is_file(), false);
     /// ```
     #[inline]

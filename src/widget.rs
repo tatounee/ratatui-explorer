@@ -19,9 +19,11 @@ impl WidgetRef for Renderer<'_> {
     where
         Self: Sized,
     {
-        let mut state = ListState::default().with_selected(Some(self.0.selected_idx()));
+        // Nothing is selected if there is no file to select.
+        let selected = self.0.current().map(|_| self.0.selected_idx());
+        let mut state = ListState::default().with_selected(selected);
 
-        let highlight_style = if self.0.current().is_dir {
+        let highlight_style = if self.0.current().is_some_and(|file| file.is_dir) {
             self.0.theme().highlight_dir_style
         } else {
             self.0.theme().highlight_item_style

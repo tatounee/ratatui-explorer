@@ -32,11 +32,10 @@ fn main() -> io::Result<()> {
 
     loop {
         // Get the content of the current selected file (if it's indeed a file).
-        let file_content = get_file_content(file_explorer.current());
-
-        let file_content = match file_content {
-            Ok(file_content) => file_content,
-            _ => "Couldn't load file.".into(),
+        let file_content = match file_explorer.current().map(get_file_content) {
+            Some(Ok(file_content)) => file_content,
+            Some(Err(_)) => "Couldn't load file.".into(),
+            None => "".into(),
         };
 
         // Render the file explorer widget and the file content.

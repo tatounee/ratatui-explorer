@@ -52,7 +52,7 @@ type Filter = dyn Fn(File) -> Option<File> + Send + Sync + 'static;
 /// # use ratatui_explorer::FileExplorer;
 /// let file_explorer = FileExplorer::new().unwrap();
 ///
-/// let current_file = file_explorer.current();
+/// let current_file = file_explorer.current().unwrap();
 /// let current_working_directory = file_explorer.cwd();
 /// println!("Current Directory: {}", current_working_directory.display());
 /// println!("Name: {}", current_file.name);
@@ -187,11 +187,11 @@ impl FileExplorer {
     /// /* user select `password.png` */
     ///
     /// file_explorer.handle(Input::Down).unwrap();
-    /// assert_eq!(file_explorer.current().name, "resume.pdf");
+    /// assert_eq!(file_explorer.current().unwrap().name, "resume.pdf");
     ///
     /// file_explorer.handle(Input::Up).unwrap();
     /// file_explorer.handle(Input::Up).unwrap();
-    /// assert_eq!(file_explorer.current().name, "../");
+    /// assert_eq!(file_explorer.current().unwrap().name, "../");
     ///
     /// file_explorer.handle(Input::Left).unwrap();
     /// assert_eq!(file_explorer.cwd().display().to_string(), "/");
@@ -204,24 +204,28 @@ impl FileExplorer {
 
         let input = input.into();
 
+        // Index of the last file, `0` if there is no file.
+        let last = self.files.len().saturating_sub(1);
+
         match input {
             Input::Up => {
-                self.selected = self.selected.wrapping_sub(1).min(self.files.len() - 1);
+                self.selected = self.selected.wrapping_sub(1).min(last);
             }
             Input::Down => {
-                self.selected = (self.selected + 1) % self.files.len();
+                // `max(1)` avoids a division by zero when there is no file.
+                self.selected = (self.selected + 1) % self.files.len().max(1);
             }
             Input::Home => {
                 self.selected = 0;
             }
             Input::End => {
-                self.selected = self.files.len() - 1;
+                self.selected = last;
             }
             Input::PageUp => {
                 self.selected = self.selected.saturating_sub(SCROLL_COUNT);
             }
             Input::PageDown => {
-                self.selected = (self.selected + SCROLL_COUNT).min(self.files.len() - 1);
+                self.selected = (self.selected + SCROLL_COUNT).min(last);
             }
             Input::Left => {
                 let parent = self.cwd.parent();
@@ -232,8 +236,10 @@ impl FileExplorer {
                 }
             }
             Input::Right => {
-                if self.files[self.selected].path.is_dir() {
-                    let path = self.files.swap_remove(self.selected).path;
+                if let Some(file) = self.current()
+                    && file.path.is_dir()
+                {
+                    let path = file.path.clone();
                     self.set_cwd(path)?;
                 }
             }
@@ -297,7 +303,7 @@ impl FileExplorer {
     /// file_explorer.set_working_file("/Documents/passport.png").unwrap();
     ///
     /// assert_eq!(file_explorer.cwd().display().to_string(), "/Documents");
-    /// assert_eq!(file_explorer.current().path.display().to_string(), "/Documents/passport.png");
+    /// assert_eq!(file_explorer.current().unwrap().path.display().to_string(), "/Documents/passport.png");
     /// ```
     #[inline]
     pub fn set_working_file<P: Into<PathBuf>>(&mut self, working_file: P) -> Result<()> {
@@ -535,10 +541,10 @@ impl FileExplorer {
     /// // Because the file explorer add the parent directory at the beginning
     /// // of the `Vec` of files, index 0 is indeed the parent directory.
     /// file_explorer.set_selected_idx(0);
-    /// assert_eq!(file_explorer.current().path.display().to_string(), "/");
+    /// assert_eq!(file_explorer.current().unwrap().path.display().to_string(), "/");
     ///
     /// file_explorer.set_selected_idx(1);
-    /// assert_eq!(file_explorer.current().path.display().to_string(), "/Documents/passport.png");
+    /// assert_eq!(file_explorer.current().unwrap().path.display().to_string(), "/Documents/passport.png");
     ///
     /// #[test]
     /// #[should_panic]
@@ -554,6 +560,9 @@ impl FileExplorer {
     }
 
     /// Returns the current file or directory selected.
+    ///
+    /// Returns `None` if there is no file to select, which can happen when the parent directory is hidden
+    /// (see [`set_show_parent`](Self::set_show_parent)) or when a filter removes every entry.
     ///
     /// # Examples
     ///
@@ -572,13 +581,21 @@ impl FileExplorer {
     ///
     /// /* user select `password.png` */
     ///
-    /// let file = file_explorer.current();
+    /// let file = file_explorer.current().unwrap();
     /// assert_eq!(file.name, "passport.png");
     /// ```
     #[inline]
     #[must_use]
-    pub fn current(&self) -> &File {
-        &self.files[self.selected]
+    pub fn current(&self) -> Option<&File> {
+        if self.files.is_empty() {
+            None
+        } else {
+            let file = self
+                .files
+                .get(self.selected)
+                .expect("self.selected should always be a valid index");
+            Some(file)
+        }
     }
 
     /// Returns the current working directory of the file explorer.
@@ -682,6 +699,8 @@ impl FileExplorer {
 
     /// Returns the index of the selected file or directory in the current [`Vec`](https://doc.rust-lang.org/stable/std/vec/struct.Vec.html)
     /// of files and directories in the current working directory of the file explorer.
+    /// Note that if no files are currently shown, the returned value is `0` but it doesn't refer to any file:
+    /// use [`current`](Self::current) to know if a file is actually selected.
     ///
     /// # Examples
     ///
@@ -899,6 +918,92 @@ mod tests {
         Ok(())
     }
 
+    /// Build an explorer whose filter removes every entry, so that `files` is empty.
+    fn build_empty_explorer() -> Result<(TempDir, FileExplorer)> {
+        let root = build_tmp_file_system()?;
+        let documents_path = root.path().join("Documents");
+
+        let mut explorer = FileExplorerBuilder::build_with_working_dir(documents_path)?;
+        explorer.set_filter_map(|_| None)?;
+
+        assert!(explorer.files().is_empty());
+
+        Ok((root, explorer))
+    }
+
+    #[test]
+    fn test_empty_files_has_no_current() -> Result<()> {
+        let (_root, explorer) = build_empty_explorer()?;
+
+        assert!(explorer.current().is_none());
+        assert_eq!(explorer.selected_idx(), 0);
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_empty_files_handle_does_not_panic() -> Result<()> {
+        let (_root, mut explorer) = build_empty_explorer()?;
+
+        for input in [
+            Input::Up,
+            Input::Down,
+            Input::Home,
+            Input::End,
+            Input::PageUp,
+            Input::PageDown,
+            Input::Right,
+            Input::ToggleShowHidden,
+            Input::None,
+        ] {
+            explorer.handle(input)?;
+
+            assert_eq!(explorer.selected_idx(), 0);
+            assert!(explorer.current().is_none());
+        }
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_empty_files_left_goes_to_parent() -> Result<()> {
+        let (root, mut explorer) = build_empty_explorer()?;
+
+        explorer.handle(Input::Left)?;
+
+        assert_eq!(explorer.cwd(), root.path());
+        assert!(explorer.files().is_empty());
+        assert!(explorer.current().is_none());
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_empty_files_render_does_not_panic() -> Result<()> {
+        use ratatui::{buffer::Buffer, layout::Rect, widgets::WidgetRef};
+
+        let (_root, explorer) = build_empty_explorer()?;
+
+        let area = Rect::new(0, 0, 20, 5);
+        let mut buf = Buffer::empty(area);
+        explorer.widget().render_ref(area, &mut buf);
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_remove_filter_restores_current() -> Result<()> {
+        let (_root, mut explorer) = build_empty_explorer()?;
+
+        explorer.remove_filter_map()?;
+
+        assert_eq!(explorer.files().len(), 3);
+        assert_eq!(explorer.selected_idx(), 0);
+        assert_eq!(explorer.current().unwrap().name, "../");
+
+        Ok(())
+    }
+
     #[test]
     fn test_parent_are_hidden_if_asked() -> Result<()> {
         let root = build_tmp_file_system()?;
@@ -948,6 +1053,45 @@ mod tests {
 
         assert!(!explorer.show_parent());
         assert_eq!(explorer.files().len(), 2);
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_empty_directory_without_parent() -> Result<()> {
+        let root = TempDir::new()?;
+
+        let mut explorer = FileExplorerBuilder::default()
+            .working_dir(root.path())
+            .show_parent(false)
+            .build()?;
+
+        assert!(explorer.files().is_empty());
+        assert!(explorer.current().is_none());
+
+        for input in [
+            Input::Up,
+            Input::Down,
+            Input::Home,
+            Input::End,
+            Input::PageUp,
+            Input::PageDown,
+            Input::Right,
+        ] {
+            explorer.handle(input)?;
+
+            assert_eq!(explorer.selected_idx(), 0);
+            assert!(explorer.current().is_none());
+        }
+
+        // Showing the parent again makes `../` the only (and selected) entry.
+        explorer.handle(Input::ToggleShowParent)?;
+        assert_eq!(explorer.files().len(), 1);
+        assert_eq!(explorer.current().unwrap().name, "../");
+
+        explorer.handle(Input::ToggleShowParent)?;
+        assert!(explorer.files().is_empty());
+        assert!(explorer.current().is_none());
 
         Ok(())
     }

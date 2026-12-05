@@ -71,7 +71,7 @@ impl FileExplorerBuilder {
     ///     .unwrap();
     ///
     /// assert_eq!(file_explorer.cwd().display().to_string(), "/Documents");
-    /// assert_eq!(file_explorer.current().path.display().to_string(), "/Documents/passport.png");
+    /// assert_eq!(file_explorer.current().unwrap().path.display().to_string(), "/Documents/passport.png");
     /// ```
     pub fn working_file<P: Into<PathBuf>>(mut self, working_file: P) -> Self {
         self.custom_cwd_selected = true;
@@ -108,7 +108,7 @@ impl FileExplorerBuilder {
     ///
     /// // Only passport.png and resume.pdf are shown, `../` is hidden.
     /// assert_eq!(file_explorer.files().len(), 2);
-    /// assert_eq!(file_explorer.current().name, "passport.png");
+    /// assert_eq!(file_explorer.current().unwrap().name, "passport.png");
     /// ```
     pub fn show_parent(mut self, show: bool) -> Self {
         self.show_parent = show;
@@ -261,7 +261,7 @@ mod tests {
             .unwrap();
 
         assert_eq!(*file_explorer.cwd(), documents_path);
-        assert_eq!(file_explorer.current().path, passport_path);
+        assert_eq!(file_explorer.current().unwrap().path, passport_path);
 
         Ok(())
     }
@@ -278,7 +278,7 @@ mod tests {
             .unwrap();
 
         assert_eq!(*file_explorer.cwd(), root.path());
-        assert_eq!(*file_explorer.current().path, documents_path);
+        assert_eq!(*file_explorer.current().unwrap().path, documents_path);
 
         Ok(())
     }
