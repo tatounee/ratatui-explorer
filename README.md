@@ -146,7 +146,7 @@ The following bindings are used by default for [crossterm](https://docs.rs/cross
 | `End`                             | Select the last entry                              |
 | `PageUp`                          | Scroll the selection up                            |
 | `PageDown`                        | Scroll the selection down                          |
-| `<Ctrl> + h      `                | Toggle between showing hidden files or not         |
-| `<Ctrl> + p      `                | Toggle between showing the parent directory or not |
+| `<Ctrl> + h`                      | Toggle between showing hidden files or not         |
+| `<Ctrl> + p`                      | Toggle between showing the parent directory or not |
 
 _\*if the selected item is a directory_
