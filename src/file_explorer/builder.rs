@@ -6,15 +6,18 @@ use crate::Theme;
 /// Builder for creating a [`FileExplorer`](FileExplorer).
 ///
 /// By default, the builder create `FileExplorer` with a working directory set to the current one.
-#[derive(Clone, Default, educe::Educe)]
-#[educe(Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, educe::Educe)]
+#[educe(Debug, Default, PartialEq, Eq, Hash)]
 pub struct FileExplorerBuilder {
     cwd: Option<PathBuf>,
     theme: Option<Theme>,
+    #[educe(Default = false)]
     show_hidden: bool,
+    #[educe(Default = true)]
+    show_parent: bool,
     #[educe(Debug(ignore), PartialEq(ignore), Hash(ignore))]
     filter: Option<Arc<Filter>>,
-    custom_selected: bool,
+    custom_cwd_selected: bool,
 }
 
 impl FileExplorerBuilder {
@@ -71,13 +74,44 @@ impl FileExplorerBuilder {
     /// assert_eq!(file_explorer.current().path.display().to_string(), "/Documents/passport.png");
     /// ```
     pub fn working_file<P: Into<PathBuf>>(mut self, working_file: P) -> Self {
-        self.custom_selected = true;
+        self.custom_cwd_selected = true;
         self.working_dir(working_file)
     }
 
     /// Set whether to show hidden files in the `FileExplorer`. Defaults to `false`.
     pub fn show_hidden(mut self, show: bool) -> Self {
         self.show_hidden = show;
+        self
+    }
+
+    /// Set whether to show the parent directory (`../`) in the `FileExplorer`. Defaults to `true`.
+    ///
+    /// The parent directory is never shown when the working directory is the root directory.
+    ///
+    /// # Examples
+    ///
+    /// Suppose you have this tree file:
+    /// ```plaintext
+    /// /
+    /// ├── .git
+    /// └── Documents
+    ///     ├── passport.png
+    ///     └── resume.pdf
+    /// ```
+    /// ```no_run
+    /// # use ratatui_explorer::FileExplorerBuilder;
+    /// let file_explorer = FileExplorerBuilder::default()
+    ///     .working_dir("/Documents")
+    ///     .show_parent(false)
+    ///     .build()
+    ///     .unwrap();
+    ///
+    /// // Only passport.png and resume.pdf are shown, `../` is hidden.
+    /// assert_eq!(file_explorer.files().len(), 2);
+    /// assert_eq!(file_explorer.current().name, "passport.png");
+    /// ```
+    pub fn show_parent(mut self, show: bool) -> Self {
+        self.show_parent = show;
         self
     }
 
@@ -131,6 +165,7 @@ impl FileExplorerBuilder {
     #[allow(clippy::unwrap_or_default)]
     pub fn build(self) -> Result<FileExplorer> {
         let show_hidden = self.show_hidden;
+        let show_parent = self.show_parent;
         let theme = self.theme.unwrap_or_else(Theme::new);
         let filter = self.filter;
 
@@ -138,12 +173,13 @@ impl FileExplorerBuilder {
             cwd: PathBuf::new(),
             files: Vec::new(),
             show_hidden,
+            show_parent,
             selected: 0,
             theme,
             filter,
         };
 
-        if self.custom_selected {
+        if self.custom_cwd_selected {
             file_explorer.set_working_file(self.cwd.unwrap())?;
         } else {
             file_explorer.set_cwd(self.cwd.clone().unwrap_or(std::env::current_dir()?))?;
