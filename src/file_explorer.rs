@@ -155,6 +155,7 @@ impl FileExplorer {
     /// - `PageUp`: Scroll the selection up.
     /// - `PageDown`: Scroll the selection down.
     /// - `ToggleShowHidden`: Toggle between showing hidden files or not.
+    /// - `ToggleShowParent`: Toggle between showing the parent directory (`../`) or not.
     /// - `None`: Do nothing.
     ///
     /// [`Input`](crate::input::Input) implement [`From<Event>`](https://doc.rust-lang.org/stable/std/convert/trait.From.html)
@@ -237,6 +238,7 @@ impl FileExplorer {
                 }
             }
             Input::ToggleShowHidden => self.set_show_hidden(!self.show_hidden)?,
+            Input::ToggleShowParent => self.set_show_parent(!self.show_parent)?,
             Input::None => (),
         }
 
@@ -911,6 +913,41 @@ mod tests {
 
         assert_eq!(explorer.files().len(), 2);
         assert!(explorer.files().iter().all(|file| file.name != "../"));
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_toggle_show_parent_input() -> Result<()> {
+        let root = build_tmp_file_system()?;
+        let documents_path = root.path().join("Documents");
+
+        let mut explorer = FileExplorerBuilder::build_with_working_dir(documents_path)?;
+        assert!(explorer.show_parent());
+
+        explorer.handle(Input::ToggleShowParent)?;
+        assert!(!explorer.show_parent());
+        assert!(explorer.files().iter().all(|file| file.name != "../"));
+
+        explorer.handle(Input::ToggleShowParent)?;
+        assert!(explorer.show_parent());
+        assert!(explorer.files().iter().any(|file| file.name == "../"));
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_builder_show_parent_false() -> Result<()> {
+        let root = build_tmp_file_system()?;
+        let documents_path = root.path().join("Documents");
+
+        let explorer = FileExplorerBuilder::default()
+            .working_dir(documents_path)
+            .show_parent(false)
+            .build()?;
+
+        assert!(!explorer.show_parent());
+        assert_eq!(explorer.files().len(), 2);
 
         Ok(())
     }

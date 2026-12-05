@@ -20,6 +20,9 @@ impl From<&InputEvent> for Input {
                     }
                 }
 
+                KeyCode::Char('p') if key.modifiers.contains(Modifiers::CTRL) => {
+                    Input::ToggleShowParent
+                }
                 KeyCode::Char('l') | KeyCode::RightArrow | KeyCode::Enter => Input::Right,
                 KeyCode::Home => Input::Home,
                 KeyCode::End => Input::End,

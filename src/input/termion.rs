@@ -18,6 +18,7 @@ impl From<&Event> for Input {
                 Key::PageUp => Input::PageUp,
                 Key::PageDown => Input::PageDown,
                 Key::Ctrl('h') => Input::ToggleShowHidden,
+                Key::Ctrl('p') => Input::ToggleShowParent,
                 _ => Input::None,
             },
             _ => Input::None,

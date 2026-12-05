@@ -28,6 +28,8 @@ pub enum Input {
     Right,
     /// Toggle between showing hidden files or not.
     ToggleShowHidden,
+    /// Toggle between showing the parent directory (`../`) or not.
+    ToggleShowParent,
     /// Do nothing (used for converting events from other libraries, like
     /// [crossterm](https://docs.rs/crossterm/latest/crossterm/event/enum.Event.html),
     /// [termion](https://docs.rs/termion/latest/termion/event/enum.Event.html) and
