@@ -62,8 +62,9 @@ type Filter = dyn Fn(File) -> Option<File> + Send + Sync + 'static;
 pub struct FileExplorer {
     cwd: PathBuf,
     files: Vec<File>,
-    show_hidden: bool,
     selected: usize,
+    show_hidden: bool,
+    show_parent: bool,
     theme: Theme,
     #[educe(Debug(ignore), PartialEq(ignore), Hash(ignore))]
     filter: Option<Arc<Filter>>,
@@ -100,12 +101,13 @@ impl FileExplorer {
     /// ```
     pub fn new() -> Result<FileExplorer> {
         let cwd = std::env::current_dir()?;
-        let files = Self::get_files(&cwd, false, None)?;
+        let files = Self::get_files(&cwd, false, true, None)?;
         let file_explorer = Self {
             cwd,
             files,
-            show_hidden: false,
             selected: 0,
+            show_hidden: false,
+            show_parent: true,
             theme: Theme::new(),
             filter: None,
         };
@@ -259,7 +261,12 @@ impl FileExplorer {
     #[inline]
     pub fn set_cwd<P: Into<PathBuf>>(&mut self, cwd: P) -> Result<()> {
         let cwd = cwd.into();
-        self.files = Self::get_files(&cwd, self.show_hidden, self.filter.as_ref())?;
+        self.files = Self::get_files(
+            &cwd,
+            self.show_hidden,
+            self.show_parent,
+            self.filter.as_ref(),
+        )?;
 
         self.cwd = cwd;
         self.selected = 0;
@@ -299,7 +306,12 @@ impl FileExplorer {
             .map(|p| p.to_owned())
             .unwrap_or_else(|| working_file.clone());
 
-        self.files = Self::get_files(&cwd, self.show_hidden, self.filter.as_ref())?;
+        self.files = Self::get_files(
+            &cwd,
+            self.show_hidden,
+            self.show_parent,
+            self.filter.as_ref(),
+        )?;
 
         let selected_path = working_file;
         let selected = self
@@ -341,7 +353,50 @@ impl FileExplorer {
     #[inline]
     pub fn set_show_hidden(&mut self, show_hidden: bool) -> Result<()> {
         self.show_hidden = show_hidden;
-        self.files = Self::get_files(&self.cwd, show_hidden, self.filter.as_ref())?;
+        self.files = Self::get_files(
+            &self.cwd,
+            show_hidden,
+            self.show_parent,
+            self.filter.as_ref(),
+        )?;
+        self.selected = 0;
+
+        Ok(())
+    }
+
+    /// Sets whether parent directory should be shown in the file explorer.
+    ///
+    /// # Errors
+    ///
+    /// Will return `Err` if the current working directory can not be listed.
+    ///
+    /// # Examples
+    ///
+    /// Suppose you have this tree file:
+    /// ```plaintext
+    /// /
+    /// ├── .git
+    /// └── Documents
+    ///     ├── passport.png
+    ///     └── resume.pdf
+    /// ```
+    /// ```no_run
+    /// # use ratatui_explorer::FileExplorerBuilder;
+    /// let mut file_explorer = FileExplorerBuilder::build_with_working_dir("/Documents").unwrap();
+    /// assert_eq!(file_explorer.files().len(), 3); // ../, passport.png and resume.pdf are shown
+    ///
+    /// file_explorer.set_show_parent(false).unwrap();
+    /// assert_eq!(file_explorer.files().len(), 2); // Only passport.png and resume.pdf are shown
+    /// ```
+    #[inline]
+    pub fn set_show_parent(&mut self, show_parent: bool) -> Result<()> {
+        self.show_parent = show_parent;
+        self.files = Self::get_files(
+            &self.cwd,
+            self.show_hidden,
+            show_parent,
+            self.filter.as_ref(),
+        )?;
         self.selected = 0;
 
         Ok(())
@@ -393,7 +448,12 @@ impl FileExplorer {
         f: impl Fn(File) -> Option<File> + Send + Sync + 'static,
     ) -> Result<()> {
         self.filter = Some(Arc::new(f));
-        self.files = Self::get_files(&self.cwd, self.show_hidden, self.filter.as_ref())?;
+        self.files = Self::get_files(
+            &self.cwd,
+            self.show_hidden,
+            self.show_parent,
+            self.filter.as_ref(),
+        )?;
         self.selected = 0;
 
         Ok(())
@@ -420,7 +480,7 @@ impl FileExplorer {
     pub fn remove_filter_map(&mut self) -> Result<Option<Arc<Filter>>> {
         let filter = self.filter.take();
 
-        self.files = Self::get_files(&self.cwd, self.show_hidden, None)?;
+        self.files = Self::get_files(&self.cwd, self.show_hidden, self.show_parent, None)?;
         self.selected = 0;
 
         Ok(filter)
@@ -444,7 +504,7 @@ impl FileExplorer {
     /// Sets the selected file or directory index inside the current [`Vec`](https://doc.rust-lang.org/stable/std/vec/struct.Vec.html)
     /// of files and directories in the file explorer.
     ///
-    /// The file explorer add the parent directory at the beginning of the
+    /// If `show_parent` is set (is `true` by default), the file explorer add the parent directory at the beginning of the
     /// [`Vec`](https://doc.rust-lang.org/stable/std/vec/struct.Vec.html) of files, so setting the selected index to 0
     /// will select the parent directory (if the current working directory not the root directory).
     ///
@@ -551,7 +611,6 @@ impl FileExplorer {
     ///
     /// # Examples
     ///
-    ///
     /// You can get the current value like this:
     /// ```no_run
     /// # use ratatui_explorer::FileExplorer;
@@ -569,8 +628,29 @@ impl FileExplorer {
         self.show_hidden
     }
 
+    /// Indicates whether parent directory is currently visible in the file explorer.
+    ///
+    /// # Examples
+    ///
+    /// You can get the current value like this:
+    /// ```no_run
+    /// # use ratatui_explorer::FileExplorer;
+    /// let mut file_explorer = FileExplorer::new().unwrap();
+    ///
+    /// // By default, parent directory is shown.
+    /// assert_eq!(file_explorer.show_parent(), true);
+    ///
+    /// file_explorer.set_show_parent(false);
+    /// assert_eq!(file_explorer.show_parent(), false);
+    /// ```
+    #[inline]
+    #[must_use]
+    pub const fn show_parent(&self) -> bool {
+        self.show_parent
+    }
+
     /// Returns the a [`Vec`](https://doc.rust-lang.org/stable/std/vec/struct.Vec.html) of files and directories in the
-    /// current working directory of the file explorer, plus the parent directory if it exist.
+    /// current working directory of the file explorer, plus the parent directory if it exist and `show_parent` is set.
     ///
     /// # Examples
     ///
@@ -620,7 +700,7 @@ impl FileExplorer {
     ///
     /// let selected_idx = file_explorer.selected_idx();
     ///
-    /// // Because the file explorer add the parent directory at the beginning
+    /// // Because, by default, the file explorer add the parent directory at the beginning
     /// // of the `Vec` of files, the selected index will be 1.
     /// assert_eq!(selected_idx, 1);
     /// ```
@@ -656,12 +736,13 @@ impl FileExplorer {
         FileExplorerBuilder::build_with_theme(theme)
     }
 
-    /// Get the files and directories in the current working directory and set them in the file explorer.
-    /// It add the parent directory at the beginning of the [`Vec`](https://doc.rust-lang.org/stable/std/vec/struct.Vec.html)
+    /// Get the files and directories in the current working directory.
+    /// If `show_parent` is set to `true`, add the parent directory at the beginning of the [`Vec`](https://doc.rust-lang.org/stable/std/vec/struct.Vec.html)
     /// of files if it exist.
     fn get_files(
         working_dir: &Path,
         show_hidden: bool,
+        show_parent: bool,
         filter: Option<&Arc<Filter>>,
     ) -> Result<Vec<File>> {
         let (mut dirs, mut none_dirs): (Vec<_>, Vec<_>) = std::fs::read_dir(working_dir)?
@@ -709,7 +790,7 @@ impl FileExplorer {
         dirs.sort_unstable_by(|f1, f2| f1.name.cmp(&f2.name));
         none_dirs.sort_unstable_by(|f1, f2| f1.name.cmp(&f2.name));
 
-        let files = if let Some(parent) = working_dir.parent() {
+        let files = if show_parent && let Some(parent) = working_dir.parent() {
             let mut files = Vec::with_capacity(1 + dirs.len() + none_dirs.len());
 
             let parent = File {
@@ -812,6 +893,24 @@ mod tests {
 
         explorer.set_show_hidden(true)?;
         assert_eq!(explorer.files().len(), 3);
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_parent_are_hidden_if_asked() -> Result<()> {
+        let root = build_tmp_file_system()?;
+        let documents_path = root.path().join("Documents");
+
+        let mut explorer = FileExplorerBuilder::build_with_working_dir(documents_path)?;
+
+        assert_eq!(explorer.files().len(), 3);
+        assert!(explorer.files().iter().any(|file| file.name == "../"));
+
+        explorer.set_show_parent(false)?;
+
+        assert_eq!(explorer.files().len(), 2);
+        assert!(explorer.files().iter().all(|file| file.name != "../"));
 
         Ok(())
     }
