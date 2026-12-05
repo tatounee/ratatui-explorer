@@ -15,7 +15,7 @@ categories = ["command-line-interface", "filesystem"]
 
 [dependencies]
 ratatui = { version = "0.30", features = ["unstable-widget-ref"] }
-educe = { version = "0.6.0", features = [
+educe = { version = "0.8.2", features = [
     "Debug",
     "PartialEq",
     "Eq",
@@ -30,7 +30,7 @@ termion = ["ratatui/termion"]
 termwiz = ["ratatui/termwiz"]
 
 [dev-dependencies]
-tempfile = "3.26.0"
+tempfile = "3.27.0"
 
 [package.metadata.docs.rs]
 cargo-args = ["-Zunstable-options", "-Zrustdoc-scrape-examples"]
