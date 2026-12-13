@@ -1,4 +1,5 @@
 use std::{
+    cmp::Ordering,
     io::Result,
     path::{Path, PathBuf},
     sync::Arc,
@@ -15,6 +16,7 @@ pub use builder::FileExplorerBuilder;
 pub use file::File;
 
 type Filter = dyn Fn(File) -> Option<File> + Send + Sync + 'static;
+type Sort = dyn Fn(&File, &File) -> Ordering + Send + Sync + 'static;
 
 /// A file explorer that allows browsing and selecting files and directories.
 ///
@@ -68,6 +70,8 @@ pub struct FileExplorer {
     theme: Theme,
     #[educe(Debug(ignore), PartialEq(ignore), Hash(ignore))]
     filter: Option<Arc<Filter>>,
+    #[educe(Debug(ignore), PartialEq(ignore), Hash(ignore))]
+    sort: Option<Arc<Sort>>,
 }
 
 impl FileExplorer {
@@ -101,7 +105,7 @@ impl FileExplorer {
     /// ```
     pub fn new() -> Result<FileExplorer> {
         let cwd = std::env::current_dir()?;
-        let files = Self::get_files(&cwd, false, true, None)?;
+        let files = Self::get_files(&cwd, false, true, None, None)?;
         let file_explorer = Self {
             cwd,
             files,
@@ -110,6 +114,7 @@ impl FileExplorer {
             show_parent: true,
             theme: Theme::new(),
             filter: None,
+            sort: None,
         };
 
         Ok(file_explorer)
@@ -274,6 +279,7 @@ impl FileExplorer {
             self.show_hidden,
             self.show_parent,
             self.filter.as_ref(),
+            self.sort.as_ref(),
         )?;
 
         self.cwd = cwd;
@@ -319,6 +325,7 @@ impl FileExplorer {
             self.show_hidden,
             self.show_parent,
             self.filter.as_ref(),
+            self.sort.as_ref(),
         )?;
 
         let selected_path = working_file;
@@ -366,6 +373,7 @@ impl FileExplorer {
             show_hidden,
             self.show_parent,
             self.filter.as_ref(),
+            self.sort.as_ref(),
         )?;
         self.selected = 0;
 
@@ -404,6 +412,7 @@ impl FileExplorer {
             self.show_hidden,
             show_parent,
             self.filter.as_ref(),
+            self.sort.as_ref(),
         )?;
         self.selected = 0;
 
@@ -461,6 +470,7 @@ impl FileExplorer {
             self.show_hidden,
             self.show_parent,
             self.filter.as_ref(),
+            self.sort.as_ref(),
         )?;
         self.selected = 0;
 
@@ -488,10 +498,50 @@ impl FileExplorer {
     pub fn remove_filter_map(&mut self) -> Result<Option<Arc<Filter>>> {
         let filter = self.filter.take();
 
-        self.files = Self::get_files(&self.cwd, self.show_hidden, self.show_parent, None)?;
+        self.files = Self::get_files(
+            &self.cwd,
+            self.show_hidden,
+            self.show_parent,
+            None,
+            self.sort.as_ref(),
+        )?;
         self.selected = 0;
 
         Ok(filter)
+    }
+
+    /// Sets the order of the files in the `FileExplorer`.
+    ///
+    /// Directories are still listed before files, and the parent directory `../` stays first;
+    /// `compare` only orders entries within those groups. If not set, entries are sorted by name.
+    ///
+    /// # Errors
+    ///
+    /// Will return `Err` if the current working directory can not be listed.
+    ///
+    /// # Examples
+    /// ```no_run
+    /// # use ratatui_explorer::FileExplorer;
+    /// let mut file_explorer = FileExplorer::new().unwrap();
+    /// file_explorer
+    ///     .set_sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    ///     .unwrap();
+    /// ```
+    pub fn set_sort_by(
+        &mut self,
+        compare: impl Fn(&File, &File) -> Ordering + Send + Sync + 'static,
+    ) -> Result<()> {
+        self.sort = Some(Arc::new(compare));
+        self.files = Self::get_files(
+            &self.cwd,
+            self.show_hidden,
+            self.show_parent,
+            self.filter.as_ref(),
+            self.sort.as_ref(),
+        )?;
+        self.selected = 0;
+
+        Ok(())
     }
 
     /// Sets the theme of the file explorer.
@@ -765,6 +815,7 @@ impl FileExplorer {
         show_hidden: bool,
         show_parent: bool,
         filter: Option<&Arc<Filter>>,
+        sort: Option<&Arc<Sort>>,
     ) -> Result<Vec<File>> {
         let (mut dirs, mut none_dirs): (Vec<_>, Vec<_>) = std::fs::read_dir(working_dir)?
             .filter_map(|entry| {
@@ -808,8 +859,13 @@ impl FileExplorer {
             })
             .partition(|file| file.is_dir);
 
-        dirs.sort_unstable_by(|f1, f2| f1.name.cmp(&f2.name));
-        none_dirs.sort_unstable_by(|f1, f2| f1.name.cmp(&f2.name));
+        if let Some(sort) = sort {
+            dirs.sort_unstable_by(|f1, f2| sort(f1, f2));
+            none_dirs.sort_unstable_by(|f1, f2| sort(f1, f2));
+        } else {
+            dirs.sort_unstable_by(|f1, f2| f1.name.cmp(&f2.name));
+            none_dirs.sort_unstable_by(|f1, f2| f1.name.cmp(&f2.name));
+        }
 
         let files = if show_parent && let Some(parent) = working_dir.parent() {
             let mut files = Vec::with_capacity(1 + dirs.len() + none_dirs.len());
@@ -1195,6 +1251,78 @@ mod tests {
 
         explorer.remove_filter_map()?;
         assert_eq!(explorer.files().len(), 3);
+
+        Ok(())
+    }
+
+    /// Build this temporary file system:
+    /// ```plaintext
+    /// <unknow>
+    /// └ root
+    ///   ├── a_dir
+    ///   ├── B_dir
+    ///   │   ├── x.txt
+    ///   │   └── Y.txt
+    ///   ├── a.txt
+    ///   ├── B.txt
+    ///   └── c.txt
+    /// ```
+    fn build_mixed_case_file_system() -> Result<TempDir> {
+        let root = TempDir::new()?;
+
+        let a_dir_path = root.path().join("a_dir");
+        let b_dir_path = root.path().join("B_dir");
+        let x_path = root.path().join("B_dir/x.txt");
+        let y_path = root.path().join("B_dir/Y.txt");
+        let a_path = root.path().join("a.txt");
+        let b_path = root.path().join("B.txt");
+        let c_path = root.path().join("c.txt");
+
+        fs::create_dir(a_dir_path)?;
+        fs::create_dir(b_dir_path)?;
+        File::create(x_path)?;
+        File::create(y_path)?;
+        File::create(a_path)?;
+        File::create(b_path)?;
+        File::create(c_path)?;
+
+        Ok(root)
+    }
+
+    #[test]
+    fn test_sort_by_orders_within_dirs_and_files() -> Result<()> {
+        let root = build_mixed_case_file_system()?;
+
+        let mut explorer = FileExplorerBuilder::build_with_working_dir(root.path())?;
+        let names: Vec<_> = explorer.files().iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(
+            names,
+            ["../", "B_dir/", "a_dir/", "B.txt", "a.txt", "c.txt"]
+        );
+
+        explorer.set_sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()))?;
+        let names: Vec<_> = explorer.files().iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(
+            names,
+            ["../", "a_dir/", "B_dir/", "a.txt", "B.txt", "c.txt"]
+        );
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_sort_by_is_applied_when_changing_working_dir() -> Result<()> {
+        let root = build_mixed_case_file_system()?;
+
+        let mut explorer = FileExplorerBuilder::default()
+            .working_dir(root.path())
+            .show_parent(false)
+            .sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+            .build()?;
+        explorer.set_cwd(root.path().join("B_dir"))?;
+
+        let names: Vec<_> = explorer.files().iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names, ["x.txt", "Y.txt"]);
 
         Ok(())
     }

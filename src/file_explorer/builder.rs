@@ -1,6 +1,6 @@
-use std::{io::Result, path::PathBuf, sync::Arc};
+use std::{cmp::Ordering, io::Result, path::PathBuf, sync::Arc};
 
-use super::{File, FileExplorer, Filter};
+use super::{File, FileExplorer, Filter, Sort};
 use crate::Theme;
 
 /// Builder for creating a [`FileExplorer`](FileExplorer).
@@ -17,6 +17,8 @@ pub struct FileExplorerBuilder {
     show_parent: bool,
     #[educe(Debug(ignore), PartialEq(ignore), Hash(ignore))]
     filter: Option<Arc<Filter>>,
+    #[educe(Debug(ignore), PartialEq(ignore), Hash(ignore))]
+    sort: Option<Arc<Sort>>,
     custom_cwd_selected: bool,
 }
 
@@ -136,6 +138,27 @@ impl FileExplorerBuilder {
         self
     }
 
+    /// Set the order of the files in the `FileExplorer`.
+    ///
+    /// Directories are still listed before files, and the parent directory `../` stays first;
+    /// `compare` only orders entries within those groups. If not set, entries are sorted by name.
+    ///
+    /// # Examples
+    /// ```no_run
+    /// # use ratatui_explorer::FileExplorerBuilder;
+    /// let file_explorer = FileExplorerBuilder::default()
+    ///     .sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    ///     .build()
+    ///     .unwrap();
+    /// ```
+    pub fn sort_by(
+        mut self,
+        compare: impl Fn(&File, &File) -> Ordering + Send + Sync + 'static,
+    ) -> Self {
+        self.sort = Some(Arc::new(compare));
+        self
+    }
+
     /// Set the theme for the `FileExplorer`.
     /// If not set, it defaults to [`Theme::new`](Theme::new).
     ///
@@ -168,6 +191,7 @@ impl FileExplorerBuilder {
         let show_parent = self.show_parent;
         let theme = self.theme.unwrap_or_else(Theme::new);
         let filter = self.filter;
+        let sort = self.sort;
 
         let mut file_explorer = FileExplorer {
             cwd: PathBuf::new(),
@@ -177,6 +201,7 @@ impl FileExplorerBuilder {
             selected: 0,
             theme,
             filter,
+            sort,
         };
 
         if self.custom_cwd_selected {
